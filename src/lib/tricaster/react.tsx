@@ -64,6 +64,23 @@ export function useShortcutState<N extends ShortcutName>(name: N): ShortcutState
 }
 
 /**
+ * Raw state string for any name, including ones not in shortcuts_cfg.xml
+ * (e.g. `input1_long_name`, `program_tally`).
+ */
+export function useRawState(name: string): string | undefined {
+  const c = useTriCaster()
+  const subscribe = useCallback(
+    (cb: () => void) => c.onStateChange((changed) => changed.has(name) && cb()),
+    [c, name],
+  )
+  return useSyncExternalStore(
+    subscribe,
+    () => c.getRawState(name),
+    () => undefined,
+  )
+}
+
+/**
  * Sends continuous values (faders) at most once per `ms`, always delivering
  * the last value.
  */

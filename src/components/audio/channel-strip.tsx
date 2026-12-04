@@ -1,51 +1,26 @@
 import { useEffect, useState } from 'react'
+import { VuMeter } from '#/components/media/vu-meter'
 import { Slider } from '#/components/ui/slider'
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip'
+import { useChannelFade, useFadeEngine } from '#/lib/audio/react'
+import { dbToPos, FADER_STEPS, FLOOR_DB, fmtDb, posToDb } from '#/lib/audio/taper'
 import { useShortcutState, useThrottledSend, useTriCaster } from '#/lib/tricaster'
 import type { AudioMixerPrefix } from '#/lib/tricaster/shortcuts.gen'
 import { cn } from '#/lib/utils'
-
-// Piecewise fader taper: more travel around 0 dB, like a real console.
-const TAPER: [pos: number, db: number][] = [
-  [0, -100],
-  [0.1, -60],
-  [0.4, -20],
-  [0.75, 0],
-  [1, 12],
-]
-const STEPS = 1000
-
-function posToDb(pos: number) {
-  const p = pos / STEPS
-  for (let i = 1; i < TAPER.length; i++) {
-    const [p0, d0] = TAPER[i - 1]
-    const [p1, d1] = TAPER[i]
-    if (p <= p1) return Math.round((d0 + ((p - p0) / (p1 - p0)) * (d1 - d0)) * 10) / 10
-  }
-  return 12
-}
-
-function dbToPos(db: number) {
-  for (let i = 1; i < TAPER.length; i++) {
-    const [p0, d0] = TAPER[i - 1]
-    const [p1, d1] = TAPER[i]
-    if (db <= d1) return Math.round((p0 + ((Math.max(db, d0) - d0) / (d1 - d0)) * (p1 - p0)) * STEPS)
-  }
-  return STEPS
-}
-
-const fmtDb = (db: number) => (db <= -99 ? '-∞' : `${db > 0 ? '+' : ''}${db.toFixed(1)}`)
 
 export function ChannelStrip({
   channel,
   label,
   follow = false,
+  fadeMs = 3000,
   className,
 }: {
   channel: AudioMixerPrefix
   label: string
   /** Show the "follow video" toggle (inputs only). */
   follow?: boolean
+  /** How long the Fade button takes to bring the fader to -∞. */
+  fadeMs?: number
   className?: string
 }) {
   const tc = useTriCaster()
@@ -57,9 +32,13 @@ export function ChannelStrip({
   // While dragging, the local value wins over incoming state.
   const [dragDb, setDragDb] = useState<number | null>(null)
   const known = dragDb !== null || typeof volume === 'number'
-  const db = dragDb ?? (typeof volume === 'number' ? volume : 0)
-
   const sendVolume = useThrottledSend((v: number) => void tc.send(`${channel}_volume`, v))
+  const engine = useFadeEngine()
+  const fade = useChannelFade(channel)
+  const cancelFade = () => engine.cancel(channel)
+
+  const db = dragDb ?? fade?.db ?? (typeof volume === 'number' ? volume : 0)
+  const atFloor = known && db <= FLOOR_DB + 0.5
 
   useEffect(() => {
     if (dragDb === null) return
@@ -88,7 +67,10 @@ export function ChannelStrip({
       <button
         type="button"
         title="Double-click for 0 dB"
-        onDoubleClick={() => void tc.send(`${channel}_volume`, 0)}
+        onDoubleClick={() => {
+          cancelFade()
+          void tc.send(`${channel}_volume`, 0)
+        }}
         className="w-full rounded bg-background py-0.5 text-center font-mono text-[11px] tabular-nums"
       >
         {known ? fmtDb(db) : '—'}
@@ -96,18 +78,24 @@ export function ChannelStrip({
 
       <div className="relative flex h-44 w-full justify-center">
         <Scale />
+        <VuMeter channel={channel} className="absolute inset-y-0 right-0" />
         <Slider
           orientation="vertical"
           min={0}
-          max={STEPS}
+          max={FADER_STEPS}
           step={1}
           value={[dbToPos(db)]}
+          onPointerDown={cancelFade}
           onValueChange={([p]) => {
+            cancelFade()
             const v = posToDb(p)
             setDragDb(v)
             sendVolume(v)
           }}
-          onDoubleClick={() => void tc.send(`${channel}_volume`, 0)}
+          onDoubleClick={() => {
+            cancelFade()
+            void tc.send(`${channel}_volume`, 0)
+          }}
           aria-label={`${label} volume`}
           className="h-full"
         />
@@ -131,6 +119,30 @@ export function ChannelStrip({
           S
         </StripButton>
       </div>
+      <button
+        type="button"
+        disabled={!known || (atFloor && !fade)}
+        onClick={() =>
+          fade ? cancelFade() : engine.start({ [channel]: FLOOR_DB }, fadeMs, `strip:${channel}`)
+        }
+        title={
+          fade
+            ? `Fading to ${fmtDb(fade.targetDb)} · click to stop`
+            : `Fade to -∞ over ${(fadeMs / 1000).toFixed(1).replace(/\.0$/, '')} s`
+        }
+        className={cn(
+          'relative h-5 w-full overflow-hidden rounded font-semibold text-[10px] transition-colors disabled:opacity-40',
+          fade ? 'bg-violet-950 text-white' : 'bg-secondary text-muted-foreground hover:text-foreground',
+        )}
+      >
+        {fade && (
+          <span
+            className="absolute inset-y-0 left-0 bg-violet-600"
+            style={{ width: `${fade.progress * 100}%` }}
+          />
+        )}
+        <span className="relative">{fade ? 'STOP' : 'FADE'}</span>
+      </button>
       {follow && (
         <StripButton
           active={following === true}
@@ -174,7 +186,7 @@ function Scale() {
         <span
           key={m}
           className="absolute left-0 -translate-y-1/2 font-mono text-[8px] text-muted-foreground leading-none"
-          style={{ bottom: `${(dbToPos(m) / STEPS) * 100}%`, transform: 'translateY(50%)' }}
+          style={{ bottom: `${(dbToPos(m) / FADER_STEPS) * 100}%`, transform: 'translateY(50%)' }}
         >
           {m > 0 ? `+${m}` : m}
         </span>

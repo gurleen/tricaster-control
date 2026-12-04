@@ -32,6 +32,7 @@ export const WS_PATHS = {
 
 type StateListener = (changed: ReadonlySet<string>) => void
 type StatusListener = () => void
+type NotificationListener = (message: string) => void
 
 const KEEPALIVE_MS = 15_000
 
@@ -52,6 +53,7 @@ export class TriCasterClient {
   private states = new Map<string, string>()
   private stateListeners = new Set<StateListener>()
   private statusListeners = new Set<StatusListener>()
+  private notificationListeners = new Set<NotificationListener>()
 
   status: ConnectionStatus = 'idle'
   transport: Transport = 'http'
@@ -149,6 +151,32 @@ export class TriCasterClient {
   onStatusChange(fn: StatusListener): () => void {
     this.statusListeners.add(fn)
     return () => this.statusListeners.delete(fn)
+  }
+
+  /**
+   * Raw messages from the change-notification socket other than shortcut
+   * states, e.g. the name of a dictionary that changed.
+   */
+  onNotification(fn: NotificationListener): () => void {
+    this.notificationListeners.add(fn)
+    return () => this.notificationListeners.delete(fn)
+  }
+
+  /** HTTP URL for an API path, e.g. `httpUrl('/v1/icon?filename=…')`. */
+  httpUrl(path: string) {
+    return `${this.baseUrl}${path}`
+  }
+
+  /** WebSocket URL for an API path, e.g. `/v1/video_notifications?name=ddr1`. */
+  socketUrl(path: string) {
+    return this.wsUrl(path)
+  }
+
+  /** Reads `/v1/dictionary?key=…` and returns the XML text. */
+  async fetchDictionary(key: string, signal?: AbortSignal): Promise<string> {
+    const res = await fetch(`${this.baseUrl}/v1/dictionary?key=${encodeURIComponent(key)}`, { signal })
+    if (!res.ok) throw new Error(`${key}: HTTP ${res.status}`)
+    return res.text()
   }
 
   /** Re-read all shortcut states. Coalesces concurrent calls. */
@@ -262,6 +290,8 @@ export class TriCasterClient {
       this.applyStatesXml(msg)
     } else if (msg === 'shortcut_states' || msg.startsWith('shortcut_state')) {
       void this.refreshStates()
+    } else {
+      for (const fn of this.notificationListeners) fn(msg)
     }
   }
 
@@ -318,8 +348,10 @@ export class TriCasterClient {
 
   private wsUrl(path: string) {
     const u = this.absoluteBase()
+    const [pathname, search = ''] = path.split('?', 2)
     u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:'
-    u.pathname = `${u.pathname.replace(/\/+$/, '')}${path}`
+    u.pathname = `${u.pathname.replace(/\/+$/, '')}${pathname}`
+    u.search = search
     return u.toString()
   }
 }

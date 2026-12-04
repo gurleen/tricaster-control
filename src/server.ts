@@ -25,15 +25,37 @@ async function proxyToTriCaster(request: Request, env: Env): Promise<Response> {
   if (env.TRICASTER_AUTH) headers.set('authorization', `Basic ${btoa(env.TRICASTER_AUTH)}`)
 
   try {
-    return await fetch(target, {
+    const res = await fetch(target, {
       method: request.method,
       headers,
       body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body,
       redirect: 'manual',
     })
+    if (path === '/v1/icon' && res.ok) return fixIcon(res)
+    return res
   } catch (err) {
     return new Response(`TriCaster unreachable: ${String(err)}`, { status: 502 })
   }
+}
+
+/**
+ * The TriCaster serves clip thumbnails (`/v1/icon`) as text/plain. Label them
+ * with their real image type and let the browser cache them briefly.
+ */
+async function fixIcon(res: Response): Promise<Response> {
+  const body = await res.arrayBuffer()
+  const b = new Uint8Array(body, 0, Math.min(4, body.byteLength))
+  const type =
+    b[0] === 0x89 && b[1] === 0x50
+      ? 'image/png'
+      : b[0] === 0xff && b[1] === 0xd8
+        ? 'image/jpeg'
+        : (res.headers.get('content-type') ?? 'application/octet-stream')
+  const headers = new Headers(res.headers)
+  headers.set('content-type', type)
+  headers.set('cache-control', 'private, max-age=300')
+  headers.delete('content-length')
+  return new Response(body, { status: res.status, headers })
 }
 
 export default {

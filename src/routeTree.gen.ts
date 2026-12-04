@@ -11,6 +11,8 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AudioRouteImport } from './routes/audio'
+import { Route as DdrRouteImport } from './routes/ddr'
+import { Route as MultiviewRouteImport } from './routes/multiview'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -22,31 +24,49 @@ const AudioRoute = AudioRouteImport.update({
   path: '/audio',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DdrRoute = DdrRouteImport.update({
+  id: '/ddr',
+  path: '/ddr',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MultiviewRoute = MultiviewRouteImport.update({
+  id: '/multiview',
+  path: '/multiview',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/audio': typeof AudioRoute
+  '/ddr': typeof DdrRoute
+  '/multiview': typeof MultiviewRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/audio': typeof AudioRoute
+  '/ddr': typeof DdrRoute
+  '/multiview': typeof MultiviewRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/audio': typeof AudioRoute
+  '/ddr': typeof DdrRoute
+  '/multiview': typeof MultiviewRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/audio'
+  fullPaths: '/' | '/audio' | '/ddr' | '/multiview'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/audio'
-  id: '__root__' | '/' | '/audio'
+  to: '/' | '/audio' | '/ddr' | '/multiview'
+  id: '__root__' | '/' | '/audio' | '/ddr' | '/multiview'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AudioRoute: typeof AudioRoute
+  DdrRoute: typeof DdrRoute
+  MultiviewRoute: typeof MultiviewRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -65,12 +85,28 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AudioRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/ddr': {
+      id: '/ddr'
+      path: '/ddr'
+      fullPath: '/ddr'
+      preLoaderRoute: typeof DdrRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/multiview': {
+      id: '/multiview'
+      path: '/multiview'
+      fullPath: '/multiview'
+      preLoaderRoute: typeof MultiviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AudioRoute: AudioRoute,
+  DdrRoute: DdrRoute,
+  MultiviewRoute: MultiviewRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
