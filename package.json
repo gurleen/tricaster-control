@@ -55,5 +55,6 @@
       "sharp",
       "workerd"
     ]
-  }
+  },
+  "workspaces": ["."]
 }
